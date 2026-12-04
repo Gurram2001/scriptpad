@@ -13,6 +13,10 @@ Scene headings autocomplete in steps: INT./EXT., then a location you already use
 ## Export & import
 menu > Export / import: Fountain (default view), Final Draft (.fdx, with title page), PDF (screenplay format), Backup all (JSON). Import accepts Fountain text, .fdx content and backups. (CONT'D) is added automatically in the editor, Fountain and PDF; the .fdx leaves it to Final Draft. FDX import rejects files with DOCTYPE/entities and anything over 2 MB. Final Draft itself was not available for testing: files are validated as well-formed XML and round-trip tested; Highland and Fade In also open .fdx.
 
+## Screenplay format (PDF button)
+US Letter, Courier 12pt, 6 lines per inch, 54 lines per page. Margins: left 1.5in, right 1.0in, top and bottom 1.0in. Indents from the page edge: scene/action 1.5in, dialogue 2.5in, parenthetical 3.1in (wrapped lines hang one character), character cue 3.7in, transition flush right at 7.5in. Blank lines before: scene heading 2, action 1, character 1, transition 1, second dialogue paragraph 1, dialogue/parenthetical under a cue 0. Page numbers top right ("2.") from the second script page; title page unnumbered. A scene heading or cue is never left at the bottom of a page; split paragraphs keep at least 2 lines on each page; split speeches get (MORE) and NAME (CONT'D).
+The Print button (browser print / Save as PDF) follows the same margins and indents, but browsers number a title page as page 1, so use the PDF button when exact page numbers matter.
+
 ## Cloud sync (optional)
 1. supabase.com > New project. 2. SQL Editor > run `supabase.sql`.
 3. Project Settings > API: put the Project URL and `anon` key in `config.js` (the anon key is public by design; never commit a `service_role` key).
@@ -22,7 +26,7 @@ Notes: last edit wins per script, so use "Save version" before big rewrites. Fre
 Use a separate Supabase project for branch previews, and do not merge a preview's `config.js` into `main`.
 The Content-Security-Policy (meta tag in `index.html`, also in `_headers`) allows `*.supabase.co`; edit both if you use a custom Supabase domain.
 
-## Tests (133 checks, real browser)
+## Tests (148 checks, real browser)
 `pip install playwright pypdf && playwright install chromium`
 `python -m http.server 8765 &` then `python tests/suite.py`. GitHub Actions runs it on every push.
 

@@ -378,6 +378,67 @@ with sync_playwright() as p:
     ok('FD11 unknown paragraph types become action; multiple text runs are joined; empty ones dropped', pg.evaluate("cur().blocks.map(b=>[b.t,b.x])")==[['action','CLOSE ON'],['action','xy']], pg.evaluate("cur().blocks.map(b=>[b.t,b.x])"))
     cs=pg.evaluate('window.__csp')
     ok('FD12 FDX export/import trigger no script/network/image policy violation (only the browser\'s own XML-error page may note inline styles when a broken file is rejected)', all(v.startswith('style-src-attr') for v in cs) and len(cs)<=4, cs)
+
+    # ---- screenplay format conformance (US Letter, Courier 12pt, 1.5in left, 6in text, 54 lines) ----
+    def lay(blocks):
+        return pg.evaluate("b=>{cur().blocks=b;return layoutScreenplay(withContd())}",blocks)
+    def firsts(pages):
+        d={}
+        for p,page in enumerate(pages):
+            for o in page: d.setdefault(o['bi'],[]).append((p,o['y'],o))
+        return d
+    SPEC=[{'t':'scene','x':'INT. ROOM - DAY'},{'t':'action','x':'Action one with enough words to wrap across more than one line of the page for sure, yes indeed it does.'},
+          {'t':'character','x':'ANU'},{'t':'paren','x':'(a long parenthetical that has to wrap onto a second line)'},{'t':'dialogue','x':'First paragraph of the speech.'},{'t':'dialogue','x':'Second paragraph.'},
+          {'t':'action','x':'Beat.'},{'t':'scene','x':'EXT. YARD - NIGHT'},{'t':'action','x':'Wind.'},{'t':'character','x':'RAVI'},{'t':'dialogue','x':'Hello.'},{'t':'trans','x':'cut to:'},{'t':'scene','x':'INT. HALL - DAY'}]
+    pages=lay(SPEC); F=firsts(pages); fl=lambda i:F[i][0][1]; ll=lambda i:F[i][-1][1]
+    ok('FMT1 scene heading has 2 blank lines before it, 1 after', fl(7)-ll(6)==3 and fl(8)-ll(7)==2, (fl(7),ll(6),fl(8)))
+    ok('FMT2 action and character cue have 1 blank line before them', fl(6)-ll(5)==2 and fl(9)-ll(8)==2 and fl(1)-ll(0)==2)
+    ok('FMT3 parenthetical and dialogue sit directly under the cue (no blank line)', fl(3)-ll(2)==1 and fl(4)-ll(3)==1 and fl(10)-ll(9)==1)
+    ok('FMT4 a second dialogue paragraph gets a blank line, a transition gets 1 blank line', fl(5)-ll(4)==2 and fl(11)-ll(10)==2)
+    xs={}
+    for i,sb in enumerate(SPEC): xs.setdefault(sb['t'],set()).add(F[i][0][2]['x'])
+    ok('FMT5 indents: scene/action 1.5in, dialogue 2.5in, parenthetical 3.1in, cue 3.7in, transition flush right at 7.5in', xs['scene']=={108} and xs['action']=={108} and xs['dialogue']=={180} and xs['paren']=={223} and xs['character']=={266} and xs['trans']=={540} and F[11][0][2]['right'], xs)
+    ok('FMT6 wrapped parenthetical lines hang one character in', [o['x'] for _,_,o in F[3]][0]==223 and set(o['x'] for _,_,o in F[3][1:])=={230.2}, [o['x'] for _,_,o in F[3]])
+    W=lay([{'t':'dialogue','x':'x'*100},{'t':'action','x':'y'*130},{'t':'paren','x':'(z'+'z'*60+')'}])
+    mx=lambda t:max(len(o['txt']) for o in W[0] if o['t']==t)
+    ok('FMT7 text never exceeds its column (even an unbroken 100-character word)', mx('dialogue')<=35 and mx('action')<=60 and mx('paren')<=24, (mx('dialogue'),mx('action'),mx('paren')))
+    BIG=[]
+    for k in range(40):
+        BIG+= [{'t':'scene','x':'INT. PLACE %d - DAY'%k},{'t':'action','x':('Long action text. '*(12+k%9)).strip()},{'t':'character','x':'ANU'},{'t':'dialogue','x':('Speech goes on and on. '*(7+k%7)).strip()},{'t':'action','x':'Short.'},{'t':'trans','x':'cut to:'}]
+    P=lay(BIG)
+    ok('FMT8 no page runs past 54 lines and every page starts at the top without a gap', all(max(o['y'] for o in p)<=53 and min(o['y'] for o in p)==0 for p in P), [max(o['y'] for o in p) for p in P][:5])
+    bad=[(i,p[-1]['t']) for i,p in enumerate(P[:-1]) if p[-1]['t'] in ('scene','character')]
+    ok('FMT9 a scene heading or character cue is never stranded at the bottom of a page', not bad, bad)
+    blocks_pages={}
+    for pi,p in enumerate(P):
+        for o in p:
+            if o['t'] in ('action','dialogue') and not o['txt'].startswith('(MORE)') and not o['txt'].endswith("(CONT'D)"): blocks_pages.setdefault(o['bi'],{}).setdefault(pi,0); blocks_pages[o['bi']][pi]+=1
+    split=[(b,v) for b,v in blocks_pages.items() if len(v)>1]
+    ok('FMT10 split paragraphs always leave at least 2 lines on each page (no widows or orphans)', split and all(min(v.values())>=2 for _,v in split), split[:3])
+    ok('FMT11 dialogue split across pages gets (MORE) and NAME (CONT\'D)', any(o['txt']=='(MORE)' for p in P for o in p) and any(o['txt']=="ANU (CONT'D)" and o['y']==0 for p in P for o in p))
+    # end to end on the real PDF file
+    pg.evaluate("b=>{cur().title='Spec Test';cur().author='G';cur().blocks=b}",SPEC); pg.evaluate("render()")
+    mclick(pg,'#bc')
+    with pg.expect_download() as dsp: pg.click('#mp')
+    sh=subprocess.run(['pdftotext','-bbox','-f','2','-l','2',dsp.value.path(),'-'],capture_output=True,text=True).stdout
+    import re as _re
+    wd=[(w,float(x),float(xm),float(y)) for x,y,xm,w in [(m.group(1),m.group(2),m.group(3),m.group(4)) for m in _re.finditer(r'xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<',sh)] for w,x,xm,y in [(w,x,xm,y)] ] if False else [(m.group(4),float(m.group(1)),float(m.group(3)),float(m.group(2))) for m in _re.finditer(r'xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<',sh)]
+    first=lambda w:[x for ww,x,xm,y in wd if ww==w][0]
+    ok('FMT12 in the real PDF: scene starts at 1.5in, cue at 3.7in, dialogue at 2.5in, parenthetical at 3.1in', abs(first('INT.')-108)<1.5 and abs(first('ANU')-266)<1.5 and abs(first('First')-180)<1.5 and abs(first('(a')-223)<1.5, [(w,x) for w,x,_,_ in wd][:8])
+    right=[xm for w,x,xm,y in wd if w=='TO:'][0]
+    ok('FMT13 in the real PDF: the transition ends flush with the right margin (7.5in) and nothing passes it', abs(right-540)<1.5 and max(xm for _,_,xm,_ in wd)<=541, (right,max(xm for _,_,xm,_ in wd)))
+    # browser print / Save as PDF uses the same standard
+    pg.keyboard.press('Escape'); pg.evaluate("buildPrint()"); pg.emulate_media(media='print')
+    pdfb=pg.pdf(prefer_css_page_size=True,print_background=True); pg.emulate_media(media='screen')
+    open('/tmp/printed.pdf','wb').write(pdfb)
+    from pypdf import PdfReader as PR2
+    rd=PR2('/tmp/printed.pdf'); ptxt='\n'.join(p.extract_text() for p in rd.pages)
+    sh2=subprocess.run(['pdftotext','-bbox','-f','2','-l','2','/tmp/printed.pdf','-'],capture_output=True,text=True).stdout
+    wd2=[(m.group(4),float(m.group(1)),float(m.group(3))) for m in _re.finditer(r'xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<',sh2)]
+    f2=lambda w:[x for ww,x,xm in wd2 if ww==w][0]
+    mb=rd.pages[0].mediabox
+    ok('FMT14 browser print: Letter pages, cover page, nothing from the screen UI, all text present', abs(float(mb.width)-612)<1 and abs(float(mb.height)-792)<1 and 'SPEC TEST' in rd.pages[0].extract_text() and 'First paragraph of the speech.' in ptxt.replace('\n',' ') and 'Install' not in ptxt and 'Focus' not in ptxt, (mb, ptxt[:120]))
+    ok('FMT15 browser print uses the same margins: scene 1.5in, cue 3.7in, dialogue 2.5in', abs(f2('INT.')-108)<2 and abs(f2('ANU')-266)<2 and abs(f2('First')-180)<2, [(w,x) for w,x,_ in wd2][:6])
     ok('Z no page errors overall', not errs, errs)
     b.close()
 f=[r for r in R if not r[1]]; print(f'\n{len(R)-len(f)}/{len(R)} passed'); sys.exit(1 if f else 0)

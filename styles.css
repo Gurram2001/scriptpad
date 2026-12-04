@@ -113,14 +113,25 @@ body.focus #fx{display:block;position:fixed;top:max(8px,env(safe-area-inset-top,
 .ac-i.on,.ac-i:hover{background:color-mix(in srgb,var(--acc) 15%,transparent)}
 #ol>p{margin:0 0 8px;font-size:12px;color:var(--mute)}
 #sg input{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+#pv{display:none}
+@page{size:letter;margin:1in 1in 1in 1.5in}
+@page{@top-right{content:counter(page) ".";font:12pt "Courier New",Courier,monospace}}
 @media print{
  :root{--ink:#000}
- header,#tb,#st,#sg,#ac,#md,#sm,#ol,#fx,#tip,#toast{display:none}
- #cover{display:block;text-align:center;padding-top:30vh;break-after:page}
- #cover h1{font-size:24px;text-transform:uppercase}
- #ed textarea{break-inside:avoid}
+ header,#tb,#st,#sg,#ac,#md,#sm,#ol,#fx,#tip,#toast,#ed{display:none}
  body{display:block;height:auto;background:#fff}
  main{overflow:visible}
- .paper{border:0;margin:0;padding:0;background:#fff;color:#000;max-width:none}
- #ed textarea{color:#000}
+ .paper{border:0;box-shadow:none;margin:0;padding:0;background:#fff;color:#000;max-width:none;font-size:12pt;line-height:12pt}
+ #cover{display:block;text-align:center;padding-top:3.2in;break-after:page}
+ #cover h1{font-size:12pt;font-weight:400;text-transform:uppercase;margin:0 0 24pt}
+ #cover p{margin:0}
+ #pv{display:block}
+ #pv div{margin:12pt 0 0;white-space:pre-wrap;break-inside:avoid;orphans:2;widows:2}
+ #pv div:first-child{margin-top:0}
+ #pv .scene{margin-top:24pt}
+ #pv .character{padding-left:2.2in;break-after:avoid}
+ #pv .paren{padding-left:1.6in;padding-right:2in;break-after:avoid;text-indent:-1ch;margin-left:1ch}
+ #pv .dialogue{padding-left:1in;padding-right:1.5in}
+ #pv .trans{text-align:right}
+ #pv .character+.dialogue,#pv .character+.paren,#pv .paren+.dialogue,#pv .dialogue+.paren{margin-top:0}
 }

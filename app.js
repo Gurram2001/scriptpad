@@ -214,7 +214,7 @@ function parseF(txt){
  if(!f.blocks.length)f.blocks.push({t:'scene',x:''});
  return f;
 }
-function cover(){$('#cv1').textContent=cur().title;$('#cv2').textContent=cur().author?'Written by\n'+cur().author:''}
+function cover(){buildPrint()}
 window.addEventListener('beforeprint',cover);
 $('#aut').oninput=e=>{cur().author=e.target.value;save()};
 $('#bc').onclick=()=>{$('#mh').textContent='Export, import & backup';$('#mt').value=fountain();$('#md').hidden=false};
@@ -509,39 +509,80 @@ function renameUI(b){
  };
  g.append(i,ok);i.focus();i.select();
 }
+const PGL={MAXL:54};
+const COLS={scene:[108,60],action:[108,60],character:[266,30],paren:[223,24],dialogue:[180,35],trans:[540,15]};
+function wrapText(v,n){
+ const o=[];
+ String(v).split('\n').forEach(p=>{
+  let l='';
+  p.split(' ').forEach(w=>{
+   while(w.length>n){if(l){o.push(l);l=''}o.push(w.slice(0,n));w=w.slice(n)}
+   if(l&&(l+' '+w).length>n){o.push(l);l=w}else l=l?l+' '+w:w;
+  });
+  o.push(l);
+ });
+ return o;
+}
+// blank lines before an element, by what came before it (US screenplay convention)
+function gapBefore(t,pv){
+ if(!pv)return 0;
+ if(t==='scene')return 2;
+ if(t==='paren')return pv==='character'||pv==='dialogue'?0:1;
+ if(t==='dialogue')return pv==='character'||pv==='paren'?0:1;
+ return 1;
+}
+function layoutScreenplay(items){
+ const pages=[[]];let ln=0,cue='';
+ const put=(txt,t,y,bi,hang)=>pages[pages.length-1].push({txt,t,y,bi,x:COLS[t][0]+(hang?7.2:0),right:t==='trans'});
+ const next=()=>{pages.push([]);ln=0};
+ items.forEach((b,i)=>{
+  const t=b.t,L=wrapText(['scene','character','trans'].includes(t)?b.x.toUpperCase():b.x,COLS[t][1]);
+  if(t==='character')cue=b.x;
+  let gap=ln?gapBefore(t,i?items[i-1].t:null):0;
+  const nx=items[i+1],keep=(t==='scene'||t==='character')&&nx?gapBefore(nx.t,t)+Math.min(2,wrapText(nx.x,COLS[nx.t][1]).length):0;
+  if(ln+gap+L.length+keep>PGL.MAXL&&ln>0){
+   const room=PGL.MAXL-ln-gap;
+   if(t==='dialogue'&&room-1>=2&&L.length-(room-1)>=2){
+    const f=room-1;
+    L.slice(0,f).forEach((l,k)=>put(l,t,ln+gap+k,i));
+    put('(MORE)',t,ln+gap+f,i);
+    next();put(nameOf(cue)+" (CONT'D)",'character',0,i);ln=1;
+    L.slice(f).forEach(l=>{put(l,t,ln,i);ln++});
+    return;
+   }
+   if(t==='action'&&room>=2&&L.length-room>=2){
+    L.slice(0,room).forEach((l,k)=>put(l,t,ln+gap+k,i));
+    next();L.slice(room).forEach(l=>{put(l,t,ln,i);ln++});
+    return;
+   }
+   next();gap=0;
+  }
+  ln+=gap;L.forEach((l,k)=>{put(l,t,ln,i,t==='paren'&&k>0);ln++});
+ });
+ return pages;
+}
 function pdf(){
- const s=cur(),d=new MiniPDF();
- const C={scene:[108,60],action:[108,60],character:[266,30],paren:[223,25],dialogue:[180,35],trans:[540,15]};
- const wrap=(v,n)=>{const o=[];String(v).split('\n').forEach(p=>{let l='';p.split(' ').forEach(w=>{if(l&&(l+' '+w).length>n){o.push(l);l=w}else l=l?l+' '+w:w});o.push(l)});return o};
+ const s=cur(),d=new MiniPDF(),pages=layoutScreenplay(withContd());
  if(s.title||s.author){
   d.text((s.title||'').toUpperCase(),306,300,{align:'center'});
   if(s.author){d.text('Written by',306,348,{align:'center'});d.text(s.author,306,372,{align:'center'})}
   d.addPage();
  }
- let pg=1,ln=0,cue='';
- const put=(txt,t,y)=>d.text(txt,C[t][0],72+(y+1)*12-3,t==='trans'?{align:'right'}:undefined);
- const next=()=>{d.addPage();pg++;ln=0;d.text(pg+'.',540,40,{align:'right'})};
- const it=withContd();
- it.forEach((b,i)=>{
-  const t=b.t,L=wrap(['scene','character','trans'].includes(t)?b.x.toUpperCase():b.x,C[t][1]);
-  if(t==='character')cue=b.x;
-  const pv=it[i-1],tight=(t==='dialogue'||t==='paren')&&pv&&['character','paren','dialogue'].includes(pv.t);
-  let gap=ln&&!tight?1:0;
-  const nx=it[i+1],need=gap+L.length+((t==='scene'||t==='character')&&nx?Math.min(2,wrap(nx.x,C[nx.t][1]).length):0);
-  if(ln+need>54&&ln>0){
-   const fit=54-ln-gap-1;
-   if(t==='dialogue'&&fit>=2&&L.length-fit>=2){
-    L.slice(0,fit).forEach((l,k)=>put(l,t,ln+gap+k));
-    put('(MORE)',t,ln+gap+fit);
-    next();put(nameOf(cue)+" (CONT'D)",'character',0);ln=1;
-    L.slice(fit).forEach(l=>{put(l,t,ln);ln++});
-    return;
-   }
-   next();gap=0;
-  }
-  ln+=gap;L.forEach(l=>{put(l,t,ln);ln++});
+ pages.forEach((pg,pi)=>{
+  if(pi>0){d.addPage();d.text((pi+1)+'.',540,40,{align:'right'})}
+  pg.forEach(o=>d.text(o.txt,o.x,72+(o.y+1)*12-3,o.right?{align:'right'}:undefined));
  });
  d.save((s.title||'script').replace(/[^\w-]+/g,'_')+'.pdf');stamp();say('PDF created');
+}
+// print view: plain blocks (not text boxes) so the browser can paginate them with the standard margins
+function buildPrint(){
+ const pv=$('#pv');pv.textContent='';
+ withContd().forEach(b=>{
+  const d=document.createElement('div');d.className=b.t;
+  d.textContent=['scene','character','trans'].includes(b.t)?b.x.toUpperCase():b.x;
+  pv.appendChild(d);
+ });
+ $('#cv1').textContent=cur().title;$('#cv2').textContent=cur().author?'Written by\n'+cur().author:'';
 }
 function dl(name,txt){
  try{const a=document.createElement('a');a.href=objUrl(new Blob([txt],{type:'text/plain'}));a.download=name;document.body.appendChild(a);a.click();a.remove();stamp();say('Download requested')}
@@ -568,7 +609,7 @@ $('#bt').onclick=()=>{
  try{localStorage.setItem('scriptpad-theme',m)}catch(e){}
 };
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-$('#bp').onclick=()=>{try{window.print()}catch(e){say('Print blocked – use your browser menu')}};
+$('#bp').onclick=()=>{try{buildPrint();window.print()}catch(e){say('Print blocked – use your browser menu')}};
 $('#bd').onclick=()=>{
  const b=$('#bd');
  if(b.textContent!=='Delete'){
